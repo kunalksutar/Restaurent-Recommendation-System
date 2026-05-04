@@ -1,0 +1,47 @@
+# ============================================================
+# Restaurant Recommendation System — Dependencies
+# ============================================================
+# Python >= 3.11 required
+
+# ---- Core Data Processing ----
+numpy>=2.0.0
+matplotlib>=3.9.0
+Pillow>=10.4.0
+
+# ---- Schema Validation ----
+pydantic>=2.7.0
+
+# ---- HTTP Client ----
+requests>=2.32.0
+
+# ---- Ollama LLM Integration ----
+langchain>=0.3.0
+langchain-community>=0.3.0
+langchain-core>=0.3.0
+langchain-ollama>=0.2.0
+langgraph>=0.2.0
+
+# ---- Open-Source Embeddings (no API key required) ----
+sentence-transformers>=3.0.0
+transformers>=4.44.0
+torch>=2.4.0
+torchvision>=0.19.0
+
+# ---- Vector Database ----
+chromadb>=0.5.0
+langchain-chroma>=0.1.4
+
+# ---- Web UI ----
+gradio>=4.40.0
+
+# ---- Jupyter Notebook Support ----
+ipykernel>=6.29.0
+jupyter>=1.1.0
+nbformat>=5.10.0
+nbconvert>=7.16.0
+
+# ---- Code Quality / CI ----
+black>=24.8.0
+isort>=5.13.0
+flake8>=7.1.0
+pytest>=8.3.0

@@ -1,0 +1,66 @@
+# ---- Python Artifacts ----
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.so
+.eggs/
+*.egg-info/
+dist/
+build/
+*.egg
+
+# ---- Virtual Environments ----
+venv/
+env/
+.venv/
+.env
+
+# ---- Jupyter ----
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# ---- Environment Variables ----
+.env
+.env.*
+!.env.example
+
+# ---- Vector Databases (large, regeneratable) ----
+chroma_multimodal/
+chroma_db/
+
+# ---- Huggingface / Model Caches ----
+.cache/
+models/
+*.bin
+*.safetensors
+
+# ---- Project: Reference notebooks (untouched, not tracked) ----
+PythonNotebooks/
+
+# ---- Large binary/data files (download separately — see README or NB02/NB03) ----
+# Recipe images are ~205 MB; run NB03 after downloading to rebuild the vector index
+synthetic_recipe_images/
+
+# ---- IDE ----
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Logs ----
+*.log
+logs/
+
+# ---- Test / Coverage Artifacts ----
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
