@@ -1,160 +1,195 @@
-# Libraries for MCP client, LLM handling, and async operations
+"""
+Connoisseur Companion — MCP Client
+
+Connects to the MCP server (server.py) over stdio and exercises all tools.
+All LLM work runs inside the server process via Ollama — the client only
+needs to discover tools and call them; no sampling or root-listing callbacks
+are required.
+
+Usage
+-----
+  python client.py                    # run all demos
+  python client.py --verify-only      # connection + tool discovery only
+"""
+
+from __future__ import annotations
+
+import argparse
 import asyncio
 import json
 from pathlib import Path
-from anthropic import Anthropic
+
+from dotenv import load_dotenv
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.types import (
-    Root,
-    TextContent,
-    CreateMessageResult,
-    CreateMessageRequestParams,
-)
+from mcp.types import TextContent
 
-# Configuration
+load_dotenv()
+
+# ── Configuration ─────────────────────────────────────────────────────────────
+
 SERVER_SCRIPT = str(Path(__file__).parent / "server.py")
-PROJECT_DIR = Path(__file__).parent.resolve()
 
-# StdioServerParameters launches "python server.py" via stdin/stdout
-server_params = StdioServerParameters(
+_server_params = StdioServerParameters(
     command="python",
     args=[SERVER_SCRIPT],
 )
 
-# ROOTS — Tell the server which directories it can access
-def list_roots() -> list[Root]:
-    """Limit the server's file access to this project directory."""
-    return [Root(uri=f"file://{PROJECT_DIR}", name=PROJECT_DIR.name)]
 
-# Anthropic client used to fulfill sampling requests from the server
-anthropic_client = Anthropic()
+# ── Session helper ────────────────────────────────────────────────────────────
 
-# SAMPLING — Handle LLM requests delegated from the server
-async def handle_sampling(params: CreateMessageRequestParams) -> CreateMessageResult:
-    """Run a Claude LLM call on behalf of the server and return the result."""
-    # Extract the prompt text from the first sampling message
-    prompt = params.messages[0].content.text
+async def _call_tool(tool_name: str, arguments: dict) -> dict | list | str:
+    """Open a server session, call a named tool, and return the parsed result.
 
-    print(f"\n[Sampling] Server requested LLM task:")
-    print(f"  Prompt preview: {prompt[:150]}...")
-
-    response = anthropic_client.messages.create(
-        model="claude-sonnet-4-20250514",
-        max_tokens=params.maxTokens or 200,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    response_text = response.content[0].text
-    print(f"  LLM Response: {response_text[:100]}...")
-
-    return CreateMessageResult(
-        role="assistant",
-        content=TextContent(type="text", text=response_text),
-        model="claude-sonnet-4-20250514",
-    )
-
-# HELPER — Open a session, call a tool, and return the parsed JSON result
-async def call_tool(tool_name: str, arguments: dict) -> dict:
-    """Connect to the server, call a tool, and return the parsed JSON result."""
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(
-            read,
-            write,
-            sampling_callback=handle_sampling,
-            list_roots_callback=list_roots,
-        ) as session:
+    Input : tool_name  — MCP tool identifier (must match a @mcp.tool() in server.py).
+            arguments  — keyword arguments for the tool.
+    Output: Parsed JSON (dict / list), or raw string if JSON parsing fails.
+    """
+    async with stdio_client(_server_params) as (read, write):
+        async with ClientSession(read, write) as session:
             await session.initialize()
             result = await session.call_tool(tool_name, arguments=arguments)
-            # The server always returns a single TextContent item
-            return json.loads(result.content[0].text)
 
-# CONNECTION & DISCOVERY
-async def verify_connection():
-    """Connect to the server and verify all expected tools and resources exist."""
+            # Content blocks may be TextContent or other types (image, audio, etc.)
+            raw = ''
+            if result.content:
+                first = result.content[0]
+                raw = first.text if isinstance(first, TextContent) else str(first)
+
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError:
+                return raw
+
+
+# ── Connection verification ───────────────────────────────────────────────────
+
+async def verify_connection() -> None:
+    """Connect to the server and verify all expected tools are registered."""
     print("=" * 60)
     print("MCP Connection Verification")
     print("=" * 60)
 
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(
-            read,
-            write,
-            sampling_callback=handle_sampling,
-            list_roots_callback=list_roots,
-        ) as session:
+    async with stdio_client(_server_params) as (read, write):
+        async with ClientSession(read, write) as session:
             await session.initialize()
 
-            # list_tools() sends a "tools/list" JSON-RPC request to the server
             tools_result = await session.list_tools()
-            tool_names = [tool.name for tool in tools_result.tools]
-            print("--- START SCREENSHOT ---")
+            tool_names   = [t.name for t in tools_result.tools]
             print(f"\nDiscovered {len(tool_names)} tools:")
-            for tool in tools_result.tools:
-                print(f"  - {tool.name}: {tool.description[:80]}...")
+            for t in tools_result.tools:
+                print(f"  [{t.name}]  {(t.description or '')[:70]}")
 
-            assert "get_restaurant_info" in tool_names, "FAIL: get_restaurant_info not found!"
-            assert "recommend_by_vibe" in tool_names, "FAIL: recommend_by_vibe not found!"
-            assert "get_review" in tool_names, "FAIL: get_review not found!"
-            print("\nAll required tools verified!")
+            required = {
+                'get_restaurant_info', 'recommend_by_vibe', 'get_review',
+                'search_restaurants', 'search_by_fusion', 'run_recommendation_workflow',
+            }
+            missing = required - set(tool_names)
+            if missing:
+                print(f"\nWARNING: Missing tools: {missing}")
+            else:
+                print("\nAll required tools verified.")
 
-            # list_resources() discovers data endpoints the server exposes
-            resources_result = await session.list_resources()
-            print(f"\nDiscovered {len(resources_result.resources)} resources:")
-            for resource in resources_result.resources:
-                print(f"  - {resource.uri}: {resource.name}")
-
-            roots = list_roots()
-            print(f"\nConfigured {len(roots)} roots:")
-            for root in roots:
-                print(f"  - {root.name}: {root.uri}")
-
-            print("--- END SCREENSHOT ---")
+            resources = await session.list_resources()
+            print(f"\nDiscovered {len(resources.resources)} resources:")
+            for r in resources.resources:
+                print(f"  [{r.uri}]  {r.name}")
 
 
-# DEMOS — Call each tool through the MCP protocol
-async def demo_get_restaurant_info():
-    """Demo: Look up a restaurant by name."""
+# ── Demo functions ────────────────────────────────────────────────────────────
+
+async def demo_get_restaurant_info() -> None:
     print("\n" + "-" * 60)
     print("Demo: get_restaurant_info('Iron & Embers')")
     print("-" * 60)
-
-    data = await call_tool("get_restaurant_info", {"restaurant_name": "Iron & Embers"})
+    data = await _call_tool("get_restaurant_info", {"restaurant_name": "Iron & Embers"})
     print(json.dumps(data, indent=2))
 
 
-async def demo_recommend_by_vibe():
-    """Demo: Find restaurants by vibe keyword."""
+async def demo_recommend_by_vibe() -> None:
     print("\n" + "-" * 60)
     print("Demo: recommend_by_vibe('moody')")
     print("-" * 60)
+    data = await _call_tool("recommend_by_vibe", {"vibe": "moody"})
+    if isinstance(data, dict):
+        print(f"Vibe: {data.get('vibe_searched')}")
+        matches = data.get('structured_matches', [])
+        print(f"Structured matches: {len(matches)}")
+        for m in matches[:3]:
+            print(f"  - {m.get('name')} ({m.get('cuisine')}) — {m.get('rating')}/5")
 
-    data = await call_tool("recommend_by_vibe", {"vibe": "moody"})
-    print(f"Vibe: {data['vibe_searched']}")
-    print(f"Structured matches: {len(data['structured_matches'])}")
-    for match in data["structured_matches"]:
-        print(f"  - {match['name']} ({match['cuisine']}) - {match['rating']}/5")
-    print(f"Raw text excerpts: {len(data['raw_text_excerpts'])}")
 
-
-async def demo_get_review():
-    """Demo: Retrieve a restaurant review."""
+async def demo_get_review() -> None:
     print("\n" + "-" * 60)
     print("Demo: get_review('Iron & Embers')")
     print("-" * 60)
-
-    data = await call_tool("get_review", {"restaurant_name": "Iron & Embers"})
+    data = await _call_tool("get_review", {"restaurant_name": "Iron & Embers"})
     print(json.dumps(data, indent=2))
 
 
-# Main Entry Point
-async def main():
-    """Run all demos sequentially."""
+async def demo_search_restaurants() -> None:
+    print("\n" + "-" * 60)
+    print("Demo: search_restaurants('cozy noodle bar with warm atmosphere')")
+    print("-" * 60)
+    data = await _call_tool("search_restaurants", {
+        "query": "cozy noodle bar with warm atmosphere",
+        "k": 3,
+    })
+    print(json.dumps(data, indent=2))
 
+
+async def demo_search_by_fusion() -> None:
+    print("\n" + "-" * 60)
+    print("Demo: search_by_fusion('spicy Asian fusion')")
+    print("-" * 60)
+    data = await _call_tool("search_by_fusion", {
+        "query":  "spicy Asian fusion",
+        "k_text": 3,
+        "k_img":  3,
+        "w_text": 0.6,
+        "w_img":  0.4,
+        "top_n":  5,
+    })
+    print(json.dumps(data, indent=2))
+
+
+async def demo_run_workflow() -> None:
+    print("\n" + "-" * 60)
+    print("Demo: run_recommendation_workflow (health-conscious vegan user)")
+    print("-" * 60)
+    user_input = (
+        "Favourite cuisines: ['Vegan', 'Mediterranean']\n"
+        "Dietary restrictions: ['Vegan', 'Gluten-Free']\n"
+        "Dining occasion: casual\n"
+        "Price range: $$\n"
+        "Flavour preferences: ['fresh', 'earthy']\n"
+        "Other preferences: prefers outdoor seating"
+    )
+    data = await _call_tool("run_recommendation_workflow", {"user_input": user_input})
+    if isinstance(data, dict) and data.get('status') == 'complete':
+        print(json.dumps(data.get('final_recommendations', {}), indent=2))
+    else:
+        print(json.dumps(data, indent=2))
+
+
+# ── Entry point ───────────────────────────────────────────────────────────────
+
+async def main(verify_only: bool = False) -> None:
+    """Run connection verification and, optionally, all tool demos."""
+    await verify_connection()
+    if verify_only:
+        return
     await demo_get_restaurant_info()
     await demo_recommend_by_vibe()
     await demo_get_review()
-    await verify_connection()
+    await demo_search_restaurants()
+    await demo_search_by_fusion()
+    await demo_run_workflow()
 
-if __name__ == "__main__":
-    asyncio.run(main())
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Connoisseur Companion MCP Client')
+    parser.add_argument('--verify-only', action='store_true',
+                        help='Only run connection verification, skip demos')
+    args = parser.parse_args()
+    asyncio.run(main(verify_only=args.verify_only))
