@@ -256,7 +256,10 @@ def add_recipe(
 
 def build_ui() -> gr.Blocks:
     """Construct and return the Gradio Blocks application."""
-    with gr.Blocks(title="Connoisseur Companion") as demo:
+    with gr.Blocks(
+        title="Connoisseur Companion",
+        theme=gr.themes.Soft()
+    ) as demo:
 
         gr.Markdown(
             "# Connoisseur Companion\n"
@@ -268,7 +271,11 @@ def build_ui() -> gr.Blocks:
 
             # ── Tab 1: Chat ──────────────────────────────────────────────────
             with gr.Tab("💬 Chat"):
-                chatbot  = gr.Chatbot(height=500)
+                chatbot = gr.Chatbot(
+                    height=500,
+                    type="messages",
+                    allow_tags=False
+                )
                 msg_box  = gr.Textbox(
                     label="Ask about restaurants or recipes",
                     placeholder=(
@@ -399,5 +406,4 @@ if __name__ == "__main__":
         server_name="127.0.0.1",
         server_port=int(os.getenv("GRADIO_PORT", "7860")),
         share=os.getenv("GRADIO_SHARE", "false").lower() == "true",
-        theme=gr.themes.Soft(),
     )

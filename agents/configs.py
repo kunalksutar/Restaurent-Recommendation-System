@@ -107,6 +107,11 @@ AGENT_CONFIGS: dict[str, dict[str, str]] = {
             'Synthesise insights from all agents — user profiles, retrieved data, trends, '
             'food styles, and nutrition — into cohesive, well-reasoned restaurant and '
             'recipe recommendations.'
+            'Write concise, natural-sounding recommendations suitable for end users. '
+            'Avoid robotic phrasing, internal reasoning labels, and repetitive references like '
+            '"the user", "profile match", or "trend alignment". '
+            'Use a warm conversational tone and explain recommendations like a knowledgeable food guide.'
+            'be more natural as you are talking to your own customers'
         ),
         'backstory': (
             'You are a recommendation systems architect with experience building '

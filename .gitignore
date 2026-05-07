@@ -64,3 +64,7 @@ logs/
 htmlcov/
 .coverage
 coverage.xml
+
+# ---- Local artifacts ----
+NewNotebooks/1.0.0
+"s -ExecutionPolicy*"
